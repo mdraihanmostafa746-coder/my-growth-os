@@ -22,6 +22,8 @@ import {
   BarChart,
   Bar,
 } from "recharts";
+import { supabase } from "./lib/supabase";
+import Auth from "./pages/Auth";
 
 const categories = [
   { name: "AI Engineer", icon: BrainCircuit, color: "#579BFF" },
@@ -82,6 +84,9 @@ function getGoalProgress(goal, day) {
 }
 
 function App() {
+  const [session, setSession] = useState(null);
+  const [authLoading, setAuthLoading] = useState(true);
+
   const [today, setToday] = useState(getToday);
   const [history, setHistory] = useState(() => {
     try {
@@ -113,6 +118,39 @@ function App() {
     const date = new Date();
     return new Date(date.getFullYear(), date.getMonth(), 1);
   });
+
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data }) => {
+      setSession(data.session);
+      setAuthLoading(false);
+    });
+
+    const { data: listener } = supabase.auth.onAuthStateChange(
+      (_event, currentSession) => {
+        setSession(currentSession);
+      }
+    );
+
+    return () => listener.subscription.unsubscribe();
+  }, []);
+
+  useEffect(() => {
+    const testConnection = async () => {
+      try {
+        const { error } = await supabase.auth.getSession();
+
+        if (error) {
+          console.error("Supabase connection failed:", error.message);
+        } else {
+          console.log("Supabase connected successfully!");
+        }
+      } catch (error) {
+        console.error("Supabase error:", error.message);
+      }
+    };
+
+    testConnection();
+  }, []);
 
   useEffect(() => {
     if (!isTimerFullscreen) return;
@@ -423,6 +461,14 @@ function App() {
     setNormalInputSeconds(safeSeconds);
     setNormalSeconds(safeMinutes * 60 + safeSeconds);
   };
+
+  if (authLoading) {
+    return <div className="auth-loading">Loading My Growth OS...</div>;
+  }
+
+  if (!session) {
+    return <Auth />;
+  }
 
   return (
     <div className="app">
