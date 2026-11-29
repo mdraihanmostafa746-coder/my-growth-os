@@ -95,6 +95,7 @@ function App() {
       return {};
     }
   });
+  const [cloudReady, setCloudReady] = useState(false);
 
   const [activeMenu, setActiveMenu] = useState("Overview");
   const [goalCategoryFilter, setGoalCategoryFilter] = useState("All");
@@ -200,6 +201,63 @@ function App() {
   useEffect(() => {
     localStorage.setItem("growthos-history", JSON.stringify(history));
   }, [history]);
+
+  // Load history from Supabase
+  useEffect(() => {
+    if (!session?.user?.id) return;
+
+    const loadCloudHistory = async () => {
+      setCloudReady(false);
+
+      const { data, error } = await supabase
+        .from("daily_progress")
+        .select("progress_date, data");
+
+      if (error) {
+        console.error("Cloud load error:", error.message);
+        return;
+      }
+
+      const cloudHistory = {};
+
+      data.forEach((item) => {
+        cloudHistory[item.progress_date] = item.data;
+      });
+
+      setHistory((localHistory) => ({
+        ...cloudHistory,
+        ...localHistory,
+      }));
+
+      setCloudReady(true);
+    };
+
+    loadCloudHistory();
+  }, [session?.user?.id]);
+
+  // Save today's progress to Supabase
+  useEffect(() => {
+    if (!cloudReady || !session?.user?.id) return;
+
+    const saveCloud = async () => {
+      const { error } = await supabase
+        .from("daily_progress")
+        .upsert(
+          {
+            user_id: session.user.id,
+            progress_date: today,
+            data: history[today] || emptyDay(),
+          },
+          { onConflict: "user_id,progress_date" }
+        );
+
+      if (error) {
+        console.error("Cloud save error:", error.message);
+      }
+    };
+
+    saveCloud();
+  }, [history, cloudReady, session?.user?.id, today]);
 
   const updateDay = (updater) => {
     setHistory((previous) => {
