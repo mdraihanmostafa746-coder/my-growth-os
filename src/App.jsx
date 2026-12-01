@@ -24,6 +24,7 @@ import {
 } from "recharts";
 import { supabase } from "./lib/supabase";
 import Auth from "./pages/Auth";
+import { dailyRoutine, lifeCategories } from "./data/lifeSystem";
 
 const categories = [
   { name: "AI Engineer", icon: BrainCircuit, color: "#579BFF" },
@@ -38,6 +39,7 @@ const categories = [
 const menu = [
   { name: "Overview", icon: LayoutDashboard },
   { name: "My Goals", icon: Target },
+  { name: "Activities", icon: Activity },
   { name: "Focus Timer", icon: Timer },
   { name: "Analytics", icon: ChartNoAxesCombined },
   { name: "History", icon: CalendarDays },
@@ -71,6 +73,8 @@ function emptyDay() {
     values: {},
     checks: {},
     prayers: {},
+    activities: [],
+    routineChecks: {},
   };
 }
 
@@ -99,6 +103,10 @@ function App() {
 
   const [activeMenu, setActiveMenu] = useState("Overview");
   const [goalCategoryFilter, setGoalCategoryFilter] = useState("All");
+  const [activityName, setActivityName] = useState("");
+  const [activityCategory, setActivityCategory] = useState(lifeCategories[0]?.name || "career");
+  const [activityDuration, setActivityDuration] = useState(30);
+  const [activityNotes, setActivityNotes] = useState("");
 
   const [timerMode, setTimerMode] = useState("focus");
 
@@ -261,9 +269,64 @@ function App() {
 
   const updateDay = (updater) => {
     setHistory((previous) => {
-      const current = previous[today] || emptyDay();
-      return { ...previous, [today]: updater(current) };
+      const current = {
+        ...emptyDay(),
+        ...(previous[today] || {}),
+      };
+
+      return {
+        ...previous,
+        [today]: updater(current),
+      };
     });
+  };
+
+  const addActivity = (name, category, durationMinutes, notes = "") => {
+    const duration = Number(durationMinutes);
+
+    if (!name.trim() || !category || !Number.isFinite(duration) || duration <= 0) {
+      return;
+    }
+
+    updateDay((current) => ({
+      ...current,
+      activities: [
+        ...(current.activities || []),
+        {
+          id: crypto.randomUUID(),
+          name: name.trim(),
+          category,
+          durationMinutes: duration,
+          notes: notes.trim(),
+          completedAt: new Date().toISOString(),
+        },
+      ],
+    }));
+  };
+
+  const deleteActivity = (activityId) => {
+    updateDay((current) => ({
+      ...current,
+      activities: (current.activities || []).filter(
+        (activity) => activity.id !== activityId
+      ),
+    }));
+  };
+
+  const toggleRoutineActivity = (activityId) => {
+    updateDay((current) => ({
+      ...current,
+      routineChecks: {
+        ...(current.routineChecks || {}),
+        [activityId]: !current.routineChecks?.[activityId],
+      },
+    }));
+  };
+
+  const activityMinutes = (categoryName) => {
+    return (day.activities || [])
+      .filter((activity) => activity.category === categoryName)
+      .reduce((total, activity) => total + Number(activity.durationMinutes || 0), 0);
   };
 
   const updateValue = (id, value) => {
@@ -301,6 +364,44 @@ function App() {
   const focusMinutes = ["meditation", "dsa", "ai", "college"].reduce(
     (sum, id) => sum + Number(day.values[id] || 0), 0
   );
+
+  const routineCategoryMap = {
+    "Academic": "College",
+    "Career": "AI Engineer",
+    "Physical & Habits": "Health",
+    "Recovery & Personal": "Personal Growth",
+    "Recovery & Health": "Health",
+    "Personal": "Personal Growth",
+  };
+
+  const routineStats = lifeCategories.map((category) => {
+    const routineIds = dailyRoutine
+      .filter((routine) => {
+        const mappedCategory =
+          routineCategoryMap[routine.category] || routine.category;
+
+        return mappedCategory === category.name;
+      })
+      .flatMap((routine) =>
+        (routine.tasks?.length ? routine.tasks : [routine.title]).map(
+          (_, index) => `${routine.id}-${index}`
+        )
+      );
+
+    const completedCount = routineIds.filter(
+      (id) => day.routineChecks?.[id]
+    ).length;
+
+    return {
+      name: category.name,
+      color: category.color,
+      completed: completedCount,
+      total: routineIds.length,
+      percentage: routineIds.length
+        ? Math.round((completedCount / routineIds.length) * 100)
+        : 0,
+    };
+  });
 
   const categoryStats = categories.map((category) => {
     const items = goalProgress.filter((goal) => goal.category === category.name);
@@ -590,13 +691,48 @@ function App() {
           </div>
         </header>
 
-        <section className="welcome">
-          <div>
-            <p className="eyebrow">YOUR PERSONAL PRODUCTIVITY HUB</p>
-            <h1>Build your future, <span>one day at a time.</span></h1>
-            <p className="subheading">{dateLabel} · Small consistent actions. Meaningful progress.</p>
-          </div>
-        </section>
+        {(activeMenu === "Overview" || activeMenu === "My Goals") && (
+          <section className="welcome hero-v2">
+            <div className="hero-content">
+              <p className="eyebrow">✦ YOUR PERSONAL GROWTH SPACE</p>
+              <h1>Build your future,<br />
+                <span>one day at a time.</span>
+              </h1>
+              <p className="subheading">
+                {dateLabel} · Every small action moves you forward.
+              </p>
+
+              <div className="hero-actions">
+                <button onClick={() => setActiveMenu("My Goals")}>
+                  <Target size={17} /> View My Goals
+                </button>
+                <button onClick={() => setActiveMenu("Focus Timer")}>
+                  <Clock3 size={17} /> Start Focus
+                </button>
+              </div>
+            </div>
+
+            <div className="hero-progress">
+              <div className="hero-progress-ring">
+                <svg viewBox="0 0 120 120">
+                  <circle cx="60" cy="60" r="48" className="ring-bg" />
+                  <circle
+                    cx="60" cy="60" r="48"
+                    className="ring-value"
+                    style={{
+                      strokeDasharray: `${Math.min(100, progressPercent) * 3.016} 302`
+                    }}
+                  />
+                </svg>
+                <div>
+                  <strong>{progressPercent}%</strong>
+                  <small>Today's progress</small>
+                </div>
+              </div>
+              <p>{completed} of {goals.length} goals completed</p>
+            </div>
+          </section>
+        )}
 
         {activeMenu === "Overview" || activeMenu === "My Goals" ? (
           <>
@@ -723,15 +859,24 @@ function App() {
                   <div><h3>Life Categories</h3><p>Balance across your priorities</p></div>
                 </div>
                 <div className="category-progress">
-                  {categoryStats.map((cat) => (
-                    <div className="category-progress-item" key={cat.name}>
-                      <div className="category-progress-heading">
-                        <span><cat.icon size={16} color={cat.color} /> {cat.name}</span>
-                        <small>{cat.value}%</small>
+                  {categoryStats.map((cat) => {
+                    const routineStat = routineStats.find((r) => r.name === cat.name);
+
+                    return (
+                      <div className="category-progress-item" key={cat.name}>
+                        <div className="category-progress-heading">
+                          <span><cat.icon size={16} color={cat.color} /> {cat.name}</span>
+                          <small>
+                            {cat.value}%
+                            {routineStat && routineStat.total > 0
+                              ? ` · Routine ${routineStat.completed}/${routineStat.total}`
+                              : ""}
+                          </small>
+                        </div>
+                        <div className="progress-track"><div style={{ width: `${cat.value}%`, background: cat.color }} /></div>
                       </div>
-                      <div className="progress-track"><div style={{ width: `${cat.value}%`, background: cat.color }} /></div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
                 <div className="insight-card">
                   <Sparkles size={18} />
@@ -740,6 +885,182 @@ function App() {
               </div>
             </section>
           </>
+        ) : activeMenu === "Activities" ? (
+          <section className="activities-page">
+            {(() => {
+              const routineChecks = day.routineChecks || {};
+              const loggedActivities = day.activities || [];
+
+              return (
+                <>
+                  <div className="analytics-intro">
+                    <div>
+                      <p className="eyebrow">YOUR DAILY ACTIVITY TRACKER</p>
+                      <h2>Track your <span>activities.</span></h2>
+                      <p>Record what you actually did and where your time went.</p>
+                    </div>
+                  </div>
+
+                  <div className="panel" style={{ padding: 24 }}>
+                    <div className="panel-heading">
+                      <div>
+                        <h3>Add Activity</h3>
+                        <p>Record your completed work for today</p>
+                      </div>
+                      <Activity size={23} />
+                    </div>
+
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        addActivity(
+                          activityName,
+                          activityCategory,
+                          activityDuration,
+                          activityNotes
+                        );
+                        setActivityName("");
+                        setActivityDuration(30);
+                        setActivityNotes("");
+                      }}
+                      style={{ display: "grid", gap: 14 }}
+                    >
+                      <label>
+                        Activity Name
+                        <input
+                          required
+                          value={activityName}
+                          onChange={(e) => setActivityName(e.target.value)}
+                          placeholder="e.g. Machine Learning practice"
+                        />
+                      </label>
+
+                      <label>
+                        Category
+                        <select
+                          value={activityCategory}
+                          onChange={(e) => setActivityCategory(e.target.value)}
+                        >
+                          {lifeCategories.map((category) => (
+                            <option key={category.id} value={category.name}>
+                              {category.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+
+                      <label>
+                        Duration (minutes)
+                        <input
+                          type="number"
+                          min="1"
+                          max="1440"
+                          required
+                          value={activityDuration}
+                          onChange={(e) => setActivityDuration(e.target.value)}
+                        />
+                      </label>
+
+                      <label>
+                        Notes (optional)
+                        <input
+                          value={activityNotes}
+                          onChange={(e) => setActivityNotes(e.target.value)}
+                          placeholder="What did you work on?"
+                        />
+                      </label>
+
+                      <button type="submit" className="timer-start">
+                        <Plus size={17} /> Save Activity
+                      </button>
+                    </form>
+                  </div>
+
+                  <div className="panel" style={{ padding: 24, marginTop: 20 }}>
+                    <div className="panel-heading">
+                      <div>
+                        <h3>Today's Activities</h3>
+                        <p>{loggedActivities.length} activities recorded</p>
+                      </div>
+                    </div>
+
+                    {loggedActivities.length === 0 ? (
+                      <p className="history-empty">
+                        No activities recorded yet. Add your first activity above.
+                      </p>
+                    ) : (
+                      loggedActivities
+                        .slice()
+                        .reverse()
+                        .map((item) => (
+                          <div
+                            key={item.id}
+                            className="history-row"
+                            style={{ display: "flex", justifyContent: "space-between", gap: 12 }}
+                          >
+                            <div>
+                              <strong>{item.name}</strong>
+                              <p style={{ margin: "5px 0", color: "#94A3B8" }}>
+                                {item.category} · {item.durationMinutes} minutes · {activityMinutes(item.category)}m total in category
+                              </p>
+                              {item.notes && <small>{item.notes}</small>}
+                            </div>
+                            <button
+                              className="icon-button"
+                              type="button"
+                              title="Delete activity"
+                              onClick={() => deleteActivity(item.id)}
+                            >
+                              ×
+                            </button>
+                          </div>
+                        ))
+                    )}
+                  </div>
+
+                  <div className="panel" style={{ padding: 24, marginTop: 20 }}>
+                    <div className="panel-heading">
+                      <div>
+                        <h3>Daily Routine Checklist</h3>
+                        <p>Check off recurring activities across your life system</p>
+                      </div>
+                    </div>
+
+                    <div style={{ display: "grid", gap: 16 }}>
+                      {dailyRoutine.map((routine) => {
+                        const tasks = routine.tasks?.length ? routine.tasks : [routine.title];
+
+                        return (
+                          <div key={routine.id} className="history-row">
+                            <strong>{routine.title}</strong>
+                            <small style={{ display: "block", color: "#94A3B8", marginTop: 2 }}>
+                              {routine.category}
+                            </small>
+                            <div className="prayer-list" style={{ marginTop: 8 }}>
+                              {tasks.map((taskLabel, index) => {
+                                const routineId = `${routine.id}-${index}`;
+
+                                return (
+                                  <label className="prayer-check" key={routineId}>
+                                    <input
+                                      type="checkbox"
+                                      checked={!!routineChecks[routineId]}
+                                      onChange={() => toggleRoutineActivity(routineId)}
+                                    />
+                                    {taskLabel}
+                                  </label>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </>
+              );
+            })()}
+          </section>
         ) : activeMenu === "Analytics" ? (
           <section className="analytics-page">
 
